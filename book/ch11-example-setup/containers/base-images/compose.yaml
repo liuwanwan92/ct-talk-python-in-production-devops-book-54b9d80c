@@ -1,0 +1,13 @@
+services:
+
+  python-example-base:
+    build: ./pythonbase
+    container_name: python-example-base
+    image: python-example-base
+    depends_on:
+      - linux-example-base
+
+  linux-example-base:
+    build: ./linuxbase
+    container_name: linux-example-base
+    image: linux-example-base
