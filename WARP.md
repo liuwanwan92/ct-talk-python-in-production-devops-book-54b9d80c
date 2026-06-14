@@ -283,6 +283,33 @@ ruff check book/ch08-docker-performance-tips/faster-docker-example/webapp/src/
 - **HTTP Testing**: Use the `http` alias (HTTPie in Docker) for API testing
 - **Container Health**: Use Docker healthchecks where configured
 
+### Offline Example Verification (ch11)
+
+A dependency-free shell suite statically checks that the ch11 host script, the
+container `compose.yaml` files, and the generated NGINX reverse-proxy config
+stay consistent with each other — **no Docker, NGINX, or network access
+required**. Run it before committing changes under `book/ch11-example-setup/`:
+
+```bash
+# Run all checks (exit 0 = consistent, 1 = something drifted)
+bash book/ch11-example-setup/tests/run-checks.sh
+
+# Run the suite's own tests (good/bad fixtures prove the checks still catch regressions)
+bash book/ch11-example-setup/tests/run-checks.sh --selftest
+
+# Optionally also run `docker compose config` when Docker is installed
+bash book/ch11-example-setup/tests/run-checks.sh --with-docker
+```
+
+What it catches early (with a reader-friendly reason for each failure):
+- a moved or renamed example file/directory
+- a `${VAR}` used in a `compose.yaml` that is missing from its sibling `dot-env-template.sh`
+- the NGINX `proxy_pass` target drifting from the app container's fixed IP / published port
+- `server_name`, the static `alias`, the certbot webroot, or the `sites-enabled` include no longer matching the compose and host-script values
+
+The run is offline, side-effect free, and deterministic (identical output on
+repeated runs), so it slots cleanly into CI or a local pre-commit step.
+
 ### Pre-commit Hook (Optional)
 ```bash
 # .git/hooks/pre-commit
