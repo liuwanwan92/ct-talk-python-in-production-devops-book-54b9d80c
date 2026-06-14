@@ -39,6 +39,7 @@ devops-book-public/
 │       │   ├── core-app/               # Video Collector demo app
 │       │   └── web-servers/            # NGINX + Certbot setup
 │       ├── scripts/                    # Deployment and automation scripts
+│       ├── tests/                      # Acceptance tests
 │       └── setup-host-server.sh       # Initial server configuration
 ├── galleries/                      # Reference materials from the book
 │   ├── code-gallery/               # All code snippets by chapter
@@ -146,6 +147,9 @@ less /cluster-src/book/ch11-example-setup/setup-host-server.sh
 | **Deployment** | |
 | `deploy` | Full update and rebuild (alias) |
 | `dc up --build` | Rebuild and restart (dc = docker compose alias) |
+| **Testing** | |
+| `./tests/verify_deployment.sh` | Run acceptance tests (ch11) | Verifies proxy chain |
+| `./tests/verify_rerun.sh` | Run re-run stress test (ch11) | Tests partial cleanup scenarios |
 | **SSL Management** | |
 | `docker compose run --rm certbot certonly --webroot --webroot-path /var/www/certbot/ -d example.com` | Request SSL certificate |
 | `docker compose run --rm certbot renew --webroot --webroot-path /var/www/certbot/` | Renew certificates |
@@ -243,6 +247,13 @@ volumes:
 | `update-images.sh` | Pull latest base images | Called by deploy.sh |
 | `update-source.sh` | Git pull latest source code | Called by deploy.sh |
 
+### Acceptance Test Scripts
+| Script | Purpose | Location |
+|--------|---------|----------|
+| `verify_deployment.sh` | End-to-end deployment verification (6 layers) | `tests/` in each chapter |
+| `verify_rerun.sh` | Re-run stress test (partial cleanup scenarios) | `tests/` in each chapter |
+| `lib_test_helpers.sh` | Shared test utility library | ch11 `tests/` |
+
 ### Useful Aliases (added to `.zshrc`)
 ```bash
 alias http='docker run -it --rm --net=host clue/httpie'
@@ -278,7 +289,39 @@ ruff format .
 ruff check book/ch08-docker-performance-tips/faster-docker-example/webapp/src/
 ```
 
-### Testing
+### Acceptance Tests
+
+Each example chapter includes automated acceptance tests in a `tests/` directory:
+
+**ch11 (Production Setup):**
+```bash
+# Verify deployment is working end-to-end
+book/ch11-example-setup/tests/verify_deployment.sh
+
+# Stress test: simulate partial cleanup + re-run scenarios
+book/ch11-example-setup/tests/verify_rerun.sh
+
+# With full diagnostics on failure
+book/ch11-example-setup/tests/verify_deployment.sh --diagnose
+```
+
+The ch11 tests verify the full NGINX -> App proxy chain across 6 layers:
+network infrastructure, container state, internal service health, host port binding,
+end-to-end proxy chain (catches the silent 502 problem), and configuration audit
+(detects the `set -eu pipefail` bug, commented-out healthchecks, and systemd ordering).
+
+The re-run stress test simulates 8 partial cleanup scenarios that cause the
+"false success" problem where deploy scripts exit 0 but the proxy chain is broken.
+
+**ch08 (Faster Docker Example):**
+```bash
+book/ch08-docker-performance-tips/faster-docker-example/tests/verify_deployment.sh
+book/ch08-docker-performance-tips/faster-docker-example/tests/verify_rerun.sh
+```
+
+See chapter README files for detailed test documentation.
+
+### Manual Testing
 - **Application Testing**: Use the demo Video Collector app to test the full stack
 - **HTTP Testing**: Use the `http` alias (HTTPie in Docker) for API testing
 - **Container Health**: Use Docker healthchecks where configured

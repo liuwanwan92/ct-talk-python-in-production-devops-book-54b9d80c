@@ -57,3 +57,51 @@ docker compose down
 - **WSGI Server**: Granian (high-performance async server)
 - **Package Manager**: uv (ultra-fast Python package installer)
 - **Port**: 8080 (mapped to localhost only)
+
+## Acceptance Tests
+
+The `tests/` directory provides automated verification that the deployment is working correctly.
+
+### verify_deployment.sh
+
+Performs layered checks:
+
+| Layer | What it checks |
+|-------|---------------|
+| 0 - Prerequisites | Docker, Compose, curl available |
+| 1 - Docker Images | All 3 images exist (linuxbase, pythonbase, app) |
+| 2 - Container State | Container running, port bound on 127.0.0.1 |
+| 3 - Application Health | Granian process running, port listening, HTTP 200 inside container |
+| 4 - End-to-End HTTP | External HTTP 200 with expected "Hello" content |
+| 5 - Re-Run Idempotency | docker compose up -d does not recreate unnecessarily |
+
+**Usage:**
+```bash
+# Verify current state
+./tests/verify_deployment.sh
+
+# Build images, start containers, then verify
+./tests/verify_deployment.sh --build-and-test
+```
+
+### verify_rerun.sh
+
+Stress test that verifies the deployment survives re-build and re-run cycles:
+
+| Scenario | Description |
+|----------|-------------|
+| 1 | Baseline verification |
+| 2 | Full rebuild + restart |
+| 3 | Kill container + recovery |
+| 4 | Compose down + up cycle |
+
+**Usage:**
+```bash
+./tests/verify_rerun.sh
+```
+
+### Common Issues
+
+- **Build order matters**: With Docker Compose v2, parallel builds may fail if base images are not yet built. Build sequentially: `docker compose build linuxbase-faster && docker compose build pythonbase-faster && docker compose build uv-docker-app`
+- **Port conflicts**: Port 8080 must be free on 127.0.0.1
+- **Container naming**: The container name `uv-docker-app` must not conflict with existing containers
