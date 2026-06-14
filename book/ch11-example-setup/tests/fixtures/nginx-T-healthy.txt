@@ -1,0 +1,33 @@
+# configuration file /etc/nginx/nginx.conf:
+user  nginx;
+worker_processes  auto;
+http {
+    include /etc/nginx/sites-enabled/*;
+    include /etc/nginx/conf.d/*.conf;
+}
+
+# configuration file /etc/nginx/sites-enabled/video-collector.nginx:
+server {
+    server_name video-collector-test.com;
+    listen 80;
+    location /static {
+        alias /static/video-collector;
+    }
+    location / {
+        try_files $uri @yourapplication;
+    }
+    location @yourapplication {
+        proxy_pass http://174.44.0.100:15000;
+        proxy_set_header Host $host;
+    }
+}
+
+# configuration file /etc/nginx/conf.d/default.conf:
+server {
+    listen       80 default_server;
+    server_name  localhost;
+    location / {
+        root   /usr/share/nginx/html;
+        index  index.html index.htm;
+    }
+}

@@ -8,6 +8,16 @@ and this project uses [~ Calendar Versioning](https://calver.org/) with the form
 
 ## [Unreleased]
 
+### Added
+- Reproducible acceptance check for the ch11 nginx → app chain that catches
+  "false success after a partial-cleanup re-run" (every container Up but the
+  proxy → app path silently broken) and prints the failing layer, plus unit
+  tests that run anywhere and a docker-gated real re-run self-test.
+- Files: `book/ch11-example-setup/scripts/verify-deployment.sh`,
+  `book/ch11-example-setup/tests/` (`test-verify-deployment.sh`,
+  `idempotency-rerun.sh`, `lib-assert.sh`, `fakes/`, `fixtures/`),
+  `book/ch11-example-setup/README.md`, `WARP.md`
+
 ### Fixed
 - Fixed bug in `hugopublish` shell alias for static site deployment
 - Files: `assets/docs/files-per-chapter/13-static-sites-and-hugo.md`

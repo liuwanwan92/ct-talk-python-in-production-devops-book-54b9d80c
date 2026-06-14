@@ -283,6 +283,21 @@ ruff check book/ch08-docker-performance-tips/faster-docker-example/webapp/src/
 - **HTTP Testing**: Use the `http` alias (HTTPie in Docker) for API testing
 - **Container Health**: Use Docker healthchecks where configured
 
+### Verifying the Deployment (Acceptance Test)
+After a deploy, assert the nginx → app chain actually works — a container showing
+"Up" is not proof (see `book/ch11-example-setup/README.md` for the failure modes
+this catches, including the "200 default welcome page" trap after a partial re-run):
+
+```bash
+book/ch11-example-setup/scripts/verify-deployment.sh          # read-only; never mutates state
+bash book/ch11-example-setup/tests/test-verify-deployment.sh  # unit tests, run anywhere (no docker)
+bash book/ch11-example-setup/tests/idempotency-rerun.sh       # real re-run self-test; exit 77 (SKIP) without docker
+```
+
+Verifier exit codes: `0` pass · `2` usage · `3` cannot-verify (docker/containers
+down — never a false pass) · `10` upstream identity · `11` app layer · `12`
+nginx/config (default welcome page) · `13` external/internal divergence.
+
 ### Pre-commit Hook (Optional)
 ```bash
 # .git/hooks/pre-commit

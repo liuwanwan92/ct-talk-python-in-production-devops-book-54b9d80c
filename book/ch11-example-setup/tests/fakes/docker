@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Fake `docker` for verify-deployment.sh unit tests.
+#
+# Branches on argv and emits exactly the output shapes the verifier parses.
+# Behaviour is driven entirely by SC_* env vars so each scenario is deterministic
+# and readable in test-verify-deployment.sh. It NEVER touches a real daemon.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FIX="${SC_FIXTURES:-${HERE}/../fixtures}"
+
+cmd="${1:-}"; shift || true
+
+case "$cmd" in
+  info)
+    # have_docker() probes this. SC_DOCKER_MISSING=1 simulates "no daemon".
+    [ "${SC_DOCKER_MISSING:-0}" = "1" ] && exit 1
+    echo "Server: fake docker"; exit 0
+    ;;
+
+  inspect)
+    # Always called as: inspect -f <format> <name>
+    fmt=""; name=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -f|--format) fmt="${2:-}"; shift 2 ;;
+        *)           name="$1";    shift ;;
+      esac
+    done
+    case "$fmt" in
+      *State.Status*)
+        case "$name" in
+          *nginx*) echo "${SC_NGINX_STATE:-running}" ;;
+          *)       echo "${SC_APP_STATE:-running}" ;;
+        esac ;;
+      *IPAddress*)  echo "${SC_APP_IP:-174.44.0.100}" ;;
+      *Config.Image*) echo "${SC_APP_IMAGE:-video-collector}" ;;
+      *) echo "" ;;
+    esac
+    exit 0
+    ;;
+
+  exec)
+    # Used only for: exec <nginx> nginx -T
+    if printf '%s ' "$@" | grep -q 'nginx -T'; then
+      cat "${SC_DUMP_FILE:-${FIX}/nginx-T-healthy.txt}"
+    fi
+    exit 0
+    ;;
+
+  run)
+    # The in-network probe: run --rm --network NET IMG curl ... http://IP:PORT/
+    # Mirror `curl -o - -w '\n%{http_code}'`: body, newline, status.
+    if printf '%s ' "$@" | grep -q 'curl'; then
+      cat "${SC_INT_BODY_FILE:-${FIX}/app-index.html}"
+      printf '\n%s' "${SC_INT_STATUS:-200}"
+    fi
+    exit 0
+    ;;
+
+  *)
+    # Any other subcommand is a no-op for these tests.
+    exit 0
+    ;;
+esac

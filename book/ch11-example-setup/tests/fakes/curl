@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Fake `curl` for verify-deployment.sh unit tests.
+#
+# Distinguishes the EXTERNAL probe (-o -, URL on :80) from the host-port
+# tie-breaker (-o /dev/null, URL on 127.0.0.1:15000) by parsing argv, and emits
+# the same body/status shape real curl would. Driven by SC_* env vars.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FIX="${SC_FIXTURES:-${HERE}/../fixtures}"
+
+ofile=""; url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o)                 ofile="${2:-}"; shift 2 ;;
+    -H|-m|--max-time|-w|-A|-e) shift 2 ;;     # flag + value, consumed
+    http://*|https://*) url="$1"; shift ;;
+    -*)                 shift ;;              # other valueless flags (-s, -S, -k, ...)
+    *)                  shift ;;
+  esac
+done
+
+# Host-port tie-breaker probe -> status only (it is called with -o /dev/null).
+if printf '%s' "$url" | grep -q '127\.0\.0\.1:15000'; then
+  printf '%s' "${SC_HOST_STATUS:-200}"
+  exit 0
+fi
+
+# External probe -> body + newline + status (matches -o - -w '\n%{http_code}').
+body_file="${SC_EXT_BODY_FILE:-${FIX}/app-index.html}"
+status="${SC_EXT_STATUS:-200}"
+if [ "$ofile" = "/dev/null" ]; then
+  printf '%s' "$status"
+else
+  cat "$body_file"
+  printf '\n%s' "$status"
+fi
+exit 0
