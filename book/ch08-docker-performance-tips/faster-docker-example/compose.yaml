@@ -1,0 +1,23 @@
+# Build with the command:
+# 
+# docker compose build linuxbase-faster && docker compose build pythonbase-faster && docker compose build uv-docker-app
+#
+# See the README.md file for details and background info.
+#
+services:
+  linuxbase-faster:
+    build: ./linuxbase
+    container_name: linuxbase-faster
+    image: linuxbase-faster
+
+  pythonbase-faster:
+    build: ./pythonbase
+    container_name: pythonbase-faster
+    image: pythonbase-faster
+
+  uv-docker-app:
+    build: ./webapp
+    container_name: uv-docker-app
+    image: uv-docker-app
+    ports:
+      - "127.0.0.1:8080:8080"
