@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fake `uv` for the sandbox. Reproduces the "tool already installed" failure for
+# `uv tool install pls` unless --force is passed.
+SANDBOX_ROOT="${SANDBOX_ROOT:?uv shim: SANDBOX_ROOT not set}"
+STATE="$SANDBOX_ROOT/state"; INSTALLED="$STATE/installed"
+mkdir -p "$STATE"; : >>"$INSTALLED"
+
+if [ "${1:-}" = "tool" ] && [ "${2:-}" = "install" ]; then
+  shift 2
+  force=0; tool=""
+  for a in "$@"; do case "$a" in --force) force=1 ;; -*) ;; *) tool="$a" ;; esac; done
+  if [ "$force" = "0" ] && grep -qxF "$tool" "$INSTALLED"; then
+    echo "error: tool '$tool' is already installed; use \`--force\` to overwrite" >&2
+    exit 1
+  fi
+  grep -qxF "$tool" "$INSTALLED" || echo "$tool" >>"$INSTALLED"
+  echo "Installed tool '$tool' (sandbox)"
+  exit 0
+fi
+
+if [ "${1:-}" = "tool" ] && [ "${2:-}" = "list" ]; then
+  cat "$INSTALLED"
+  exit 0
+fi
+exit 0

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake `systemctl` for the sandbox: records nothing, succeeds for the verbs the
+# setup scripts use (enable/start/daemon-reload/...). diagnose.sh detects unit
+# residue by reading $SYSTEMD_DIR directly, so this shim stays minimal.
+exit 0

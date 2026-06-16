@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake `curl` for the sandbox. Success by default; emits a faithful TLS/cert
+# failure when SANDBOX_FAIL_PROXY=1 so proxy-tls fixtures can be generated.
+if [ "${SANDBOX_FAIL_PROXY:-0}" = "1" ]; then
+  echo "curl: (35) OpenSSL/3.0.2: error:0A000086:SSL routines::certificate verify failed" >&2
+  exit 35
+fi
+exit 0

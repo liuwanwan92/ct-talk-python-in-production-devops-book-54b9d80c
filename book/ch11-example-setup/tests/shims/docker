@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Fake `docker` for the sandbox. Reads/writes simple TSV state under
+# $SANDBOX_ROOT/state and reproduces the real tool's success/error output for the
+# subcommands diagnose.sh inspects and the setup scripts invoke. Behaviour is
+# intentionally minimal but the *error text* is faithful so it can seed fixtures.
+#
+# State files:
+#   $SANDBOX_ROOT/state/networks   : name<TAB>subnet
+#   $SANDBOX_ROOT/state/containers : name<TAB>status<TAB>image
+# Toggles (env):
+#   SANDBOX_DOCKER_DOWN=1  -> daemon unreachable
+
+SANDBOX_ROOT="${SANDBOX_ROOT:?docker shim: SANDBOX_ROOT not set}"
+STATE="$SANDBOX_ROOT/state"
+NETWORKS="$STATE/networks"
+CONTAINERS="$STATE/containers"
+mkdir -p "$STATE"
+: >>"$NETWORKS"; : >>"$CONTAINERS"
+
+die_daemon() {
+  echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+  exit 1
+}
+[ "${SANDBOX_DOCKER_DOWN:-0}" = "1" ] && die_daemon
+
+net_subnet() { awk -F'\t' -v n="$1" '$1==n{print $2; found=1} END{exit !found}' "$NETWORKS"; }
+net_exists() { net_subnet "$1" >/dev/null 2>&1; }
+subnet_used_by_other() {  # subnet, name -> 0 if a *different* network already uses subnet
+  awk -F'\t' -v s="$1" -v n="$2" '$2==s && $1!=n{found=1} END{exit !found}' "$NETWORKS"
+}
+
+cmd="${1:-}"; shift || true
+
+case "$cmd" in
+  info|version)
+    # reachable; print just enough
+    echo "Server Version: 24.0.0 (sandbox)"
+    exit 0
+    ;;
+
+  network)
+    action="${1:-}"; shift || true
+    case "$action" in
+      ls)
+        # support --format '{{.Name}}' (and default): always print names, one per line
+        cut -f1 "$NETWORKS"
+        exit 0
+        ;;
+      inspect)
+        name=""; want_format=0
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --format|-f) want_format=1; shift ;;
+            --format=*) want_format=1 ;;
+            -*) ;;
+            *) name="$1" ;;
+          esac
+          shift || true
+        done
+        if ! net_exists "$name"; then
+          echo "Error: No such network: $name" >&2
+          exit 1
+        fi
+        sn="$(net_subnet "$name")"
+        if [ "$want_format" = "1" ]; then
+          printf '%s\n' "$sn"
+        else
+          printf '[\n  {\n    "Name": "%s",\n    "IPAM": { "Config": [ { "Subnet": "%s" } ] }\n  }\n]\n' "$name" "$sn"
+        fi
+        exit 0
+        ;;
+      create)
+        name=""; subnet=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -d|--driver) shift ;;
+            --subnet=*) subnet="${1#--subnet=}" ;;
+            --subnet) subnet="${2:-}"; shift ;;
+            --gateway|--ip-range) shift ;;
+            -*) ;;
+            *) [ -z "$name" ] && name="$1" ;;
+          esac
+          shift || true
+        done
+        if net_exists "$name"; then
+          echo "Error response from daemon: network with name $name already exists" >&2
+          exit 1
+        fi
+        if [ -n "$subnet" ] && subnet_used_by_other "$subnet" "$name"; then
+          echo "Error response from daemon: Pool overlaps with other one on this address space" >&2
+          exit 1
+        fi
+        printf '%s\t%s\n' "$name" "$subnet" >>"$NETWORKS"
+        echo "sandbox-network-id-$name"
+        exit 0
+        ;;
+      rm)
+        for name in "$@"; do
+          grep -v -P "^${name}\t" "$NETWORKS" >"$NETWORKS.tmp" 2>/dev/null || : >"$NETWORKS.tmp"
+          mv "$NETWORKS.tmp" "$NETWORKS"
+          echo "$name"
+        done
+        exit 0
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+
+  ps)
+    all=0; names_only=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -a|--all) all=1 ;;
+        --format) [ "${2:-}" = "{{.Names}}" ] && names_only=1; shift ;;
+        --format=*) [ "${1#--format=}" = "{{.Names}}" ] && names_only=1 ;;
+        *) ;;
+      esac
+      shift || true
+    done
+    while IFS=$'\t' read -r name status image; do
+      [ -z "$name" ] && continue
+      if [ "$all" = "0" ]; then
+        case "$status" in Up*|running*|Running*) ;; *) continue ;; esac
+      fi
+      if [ "$names_only" = "1" ]; then printf '%s\n' "$name"
+      else printf '%s\t%s\t%s\n' "$name" "$status" "$image"; fi
+    done <"$CONTAINERS"
+    exit 0
+    ;;
+
+  run)
+    # e.g. `docker run hello-world` leaves an exited container behind (residue)
+    img=""; for a in "$@"; do case "$a" in -*) ;; *) img="$a"; break ;; esac; done
+    [ -n "$img" ] && printf '%s\t%s\t%s\n' "$img" "exited (0)" "$img" >>"$CONTAINERS"
+    echo "Hello from Docker! (sandbox)"
+    exit 0
+    ;;
+
+  rm)
+    rest=()
+    for a in "$@"; do case "$a" in -*) ;; *) rest+=("$a") ;; esac; done
+    for name in "${rest[@]:-}"; do
+      [ -z "$name" ] && continue
+      grep -v -P "^${name}\t" "$CONTAINERS" >"$CONTAINERS.tmp" 2>/dev/null || : >"$CONTAINERS.tmp"
+      mv "$CONTAINERS.tmp" "$CONTAINERS"
+      echo "$name"
+    done
+    exit 0
+    ;;
+
+  compose)
+    # strip a leading `-f FILE` if present
+    if [ "${1:-}" = "-f" ]; then shift; composefile="${1:-}"; shift || true; else composefile=""; fi
+    action="${1:-}"; shift || true
+    # locate compose file in CWD if not given
+    if [ -z "$composefile" ]; then
+      for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do
+        [ -f "$f" ] && composefile="$f" && break
+      done
+    fi
+    [ -z "$composefile" ] && { echo "no configuration file provided: not found" >&2; exit 1; }
+
+    # If this project uses the external cluster-network, it must exist.
+    if grep -qE 'external:\s*true' "$composefile" && grep -q 'cluster-network' "$composefile"; then
+      if ! net_exists "cluster-network"; then
+        echo "network cluster-network declared as external, but could not be found" >&2
+        echo "You need to create the network before you can attach a container to it" >&2
+        exit 1
+      fi
+    fi
+
+    # Collect referenced env vars and check they are defined (env or ./.env).
+    mapfile -t refs < <(grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "$composefile" | tr -d '${}' | sort -u)
+    declare -A defined=()
+    if [ -f ./.env ]; then
+      while IFS='=' read -r k _; do
+        k="${k%%[[:space:]]*}"; [ -n "$k" ] && defined["$k"]=1
+      done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' ./.env)
+    fi
+    missing=0
+    for v in "${refs[@]:-}"; do
+      [ -z "$v" ] && continue
+      if [ -n "${!v:-}" ] || [ -n "${defined[$v]:-}" ]; then continue; fi
+      echo "WARN[0000] The \"$v\" variable is not set. Defaulting to a blank string." >&2
+      missing=1
+    done
+
+    case "$action" in
+      up)
+        if [ "$missing" = "1" ]; then
+          echo "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist" >&2
+          exit 1
+        fi
+        echo "Container started (sandbox)"
+        exit 0
+        ;;
+      build|pull|down|restart|*)
+        echo "${action:-compose} ok (sandbox)"
+        exit 0
+        ;;
+    esac
+    ;;
+
+  pull)
+    echo "Pulling ${1:-image} (sandbox): up to date"
+    exit 0
+    ;;
+
+  *)
+    # Unknown subcommand: behave like a no-op success in the sandbox.
+    exit 0
+    ;;
+esac

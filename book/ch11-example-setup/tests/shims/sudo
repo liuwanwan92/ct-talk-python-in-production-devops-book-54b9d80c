@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake `sudo` for the sandbox: just run the rest of the command line (no real
+# privilege change), so scripts that prefix commands with sudo work unmodified.
+[ $# -eq 0 ] && exit 0
+exec "$@"

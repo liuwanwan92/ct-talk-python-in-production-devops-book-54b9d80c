@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Fake `git` for the sandbox. Reproduces the non-idempotent clone behaviour and
+# the "not a git repository" pull failure; everything else is a no-op success.
+SANDBOX_ROOT="${SANDBOX_ROOT:?git shim: SANDBOX_ROOT not set}"
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  clone)
+    pos=()
+    while [ $# -gt 0 ]; do
+      case "$1" in -*) ;; *) pos+=("$1") ;; esac
+      shift || true
+    done
+    url="${pos[0]:-}"; dest="${pos[1]:-}"
+    if [ -z "$dest" ]; then
+      dest="$(basename "$url")"; dest="${dest%.git}"
+    fi
+    if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+      echo "fatal: destination path '$dest' already exists and is not an empty directory." >&2
+      exit 128
+    fi
+    mkdir -p "$dest/.git"
+    echo "Cloning into '$dest'..."
+    exit 0
+    ;;
+  pull)
+    if [ ! -e .git ]; then
+      echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+      exit 128
+    fi
+    echo "Already up to date."
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac

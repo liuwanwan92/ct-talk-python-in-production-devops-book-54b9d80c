@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake `apt-get` for the sandbox: no-op success.
+echo "Reading package lists... Done (sandbox)"
+exit 0

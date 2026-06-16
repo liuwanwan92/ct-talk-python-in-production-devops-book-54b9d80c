@@ -1,0 +1,56 @@
+name: shell-ci
+
+# Guards the ch11 setup/deploy diagnostics + test harness. Runs only when the
+# ch11 example or this workflow changes.
+on:
+  push:
+    paths:
+      - 'book/ch11-example-setup/**'
+      - '.github/workflows/shell-ci.yml'
+  pull_request:
+    paths:
+      - 'book/ch11-example-setup/**'
+      - '.github/workflows/shell-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  shell-ci:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Gate 1: the pure-bash sandbox suite - scenario matrix (fresh / re-entrant
+      # rerun / blocking rerun / incomplete rollback / switched dir), the failure
+      # classifier against captured logs, and the no-false-positive /
+      # no-false-negative guards. No Docker or root needed (everything is shimmed).
+      - name: Test suite (sandbox scenarios + classifier + guards)
+        run: bash book/ch11-example-setup/tests/run-tests.sh
+
+      # Gate 2: strict ShellCheck of the harness and diagnostics. Fails the build
+      # on warning+ findings. Info-level notes (SC1091 "can't follow source",
+      # SC2016 intentional single-quoted regexes) are excluded via --severity.
+      - name: ShellCheck diagnostics + harness (strict)
+        run: |
+          shellcheck --version
+          cd book/ch11-example-setup
+          shellcheck -x --severity=warning \
+            diagnostics/*.sh \
+            tests/lib/*.sh \
+            tests/*.sh \
+            tests/shims/*
+
+      # Informational (non-blocking): static idempotency scan of the example
+      # scripts. These are intentionally non-idempotent teaching artifacts, so the
+      # lint reports the residual surface for visibility but never gates the build.
+      - name: Idempotency lint of example scripts (advisory)
+        run: |
+          cd book/ch11-example-setup
+          bash diagnostics/lint-idempotency.sh \
+            setup-host-server.sh \
+            scripts/*.sh \
+            || true
