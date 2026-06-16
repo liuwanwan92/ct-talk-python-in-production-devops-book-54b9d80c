@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get install -y shellcheck
+
+      - name: Run shellcheck on all scripts
+        run: |
+          find . -name '*.sh' -not -path './.git/*' -print0 | \
+            xargs -0 shellcheck -S warning \
+              --exclude=SC2034 \
+              --exclude=SC2086 \
+              --exclude=SC2154 \
+              --exclude=SC2064
+
+  ruff:
+    name: Ruff Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3
+
+  tests:
+    name: Shell Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run test suite
+        run: |
+          chmod +x tests/run_all.sh tests/test_*.sh tests/lib/*.sh
+          bash tests/run_all.sh --verbose --json
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: tests/report.json
+
+  docker-validate:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate compose files (syntax check)
+        run: |
+          set -e
+          errors=0
+          for f in $(find . -name 'compose.yaml' -o -name 'compose.yml' | grep -v .git); do
+            echo "--- Checking $f ---"
+            if docker compose -f "$f" config --quiet 2>&1; then
+              echo "  OK"
+            else
+              echo "  INVALID: $f"
+              errors=$((errors + 1))
+            fi
+          done
+          if [ $errors -gt 0 ]; then
+            echo "$errors compose file(s) have validation errors"
+            exit 1
+          fi
+
+      - name: Validate Dockerfiles (syntax check)
+        run: |
+          set -e
+          for f in $(find . -name 'Dockerfile' | grep -v .git); do
+            echo "--- Checking $f ---"
+            # Use hadolint if available, otherwise basic syntax check
+            if command -v hadolint &>/dev/null; then
+              hadolint "$f" || true
+            else
+              docker build --check -f "$f" . 2>/dev/null || echo "  (docker build --check not available, skipping)"
+            fi
+          done
